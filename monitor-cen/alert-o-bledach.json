@@ -15,7 +15,7 @@
     {
       "parameters": {
         "chatId": "TWOJE_TELEGRAM_CHAT_ID",
-        "text": "=⚠️ Błąd w workflow: {{ $('Error Trigger').item.json.workflow.name }} Node: {{ $('Error Trigger').item.json.execution.lastNodeExecuted }} Błąd: {{ $('Error Trigger').item.json.execution.error.message }} \n{{ $('Raz na 30 minut').item.json.pominiete ? ' (+' + $('Raz na 30 minut').item.json.pominiete + ' podobnych wcześniej)' : '' }}",
+        "text": "=⚠️ Błąd w workflow: {{ $('Error Trigger').item.json.workflow.name }} Node: {{ $('Error Trigger').item.json.execution.lastNodeExecuted }} Błąd: {{ $('Error Trigger').item.json.execution.error.message }} \n{{ (($('Raz na 30 minut').item.json.pominiete || 0) + ($json.pominiete || 0)) ? ' (+' + (($('Raz na 30 minut').item.json.pominiete || 0) + ($json.pominiete || 0)) + ' podobnych wcześniej)' : '' }}",
         "additionalFields": {
           "appendAttribution": false
         }
@@ -35,6 +35,15 @@
         "url": "http://127.0.0.1:47324/powiadom",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "grupa",
+              "value": "={{ $json.workflow.id }}"
+            }
+          ]
+        },
         "sendBody": true,
         "bodyParameters": {
           "parameters": [
@@ -69,11 +78,10 @@
             {
               "id": "a737f070-1bac-431b-9d02-60c186491106",
               "leftValue": "={{ $json.kanal }}",
-              "rightValue": "telegram",
+              "rightValue": "pominiete",
               "operator": {
                 "type": "string",
-                "operation": "equals",
-                "name": "filter.operator.equals"
+                "operation": "notEquals"
               }
             }
           ],
@@ -92,7 +100,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const pamiec = $getWorkflowStaticData('global');\npamiec.ostatni ??= {};\npamiec.pominiete ??= {};\nconst teraz = Date.now();\nconst OKNO = 30 * 60 * 1000;\nconst wyjscie = [];\nfor (const it of $input.all()) {\n  const id = it.json.workflow?.id ?? 'nieznany';\n  if (teraz - (pamiec.ostatni[id] ?? 0) < OKNO) {\n    pamiec.pominiete[id] = (pamiec.pominiete[id] ?? 0) + 1;\n    continue;\n  }\n  it.json.pominiete = pamiec.pominiete[id] ?? 0;\n  pamiec.pominiete[id] = 0;\n  pamiec.ostatni[id] = teraz;\n  wyjscie.push(it);\n}\nfor (const id in pamiec.ostatni) if (teraz - pamiec.ostatni[id] > 86400000) delete pamiec.ostatni[id];\nreturn wyjscie;"
+        "jsCode": "const pamiec = $getWorkflowStaticData('global');\npamiec.ostatni ??= {};\npamiec.pominiete ??= {};\npamiec.urwane ??= {};\nconst teraz = Date.now();\nconst OKNO = 30 * 60 * 1000;\nconst wyjscie = [];\nfor (const it of $input.all()) {\n  const id = it.json.workflow?.id ?? 'nieznany';\n\n  // Przebieg urwany przez restart n8n: pierwszy raz w 30 min przemilczamy\n  if (it.json.execution?.error?.name === 'WorkflowCrashedError') {\n    const poprzednie = pamiec.urwane[id] ?? 0;\n    pamiec.urwane[id] = teraz;\n    if (teraz - poprzednie > OKNO) continue;\n  }\n\n  if (teraz - (pamiec.ostatni[id] ?? 0) < OKNO) {\n    pamiec.pominiete[id] = (pamiec.pominiete[id] ?? 0) + 1;\n    continue;\n  }\n  it.json.pominiete = pamiec.pominiete[id] ?? 0;\n  pamiec.pominiete[id] = 0;\n  pamiec.ostatni[id] = teraz;\n  wyjscie.push(it);\n}\nfor (const id in pamiec.ostatni) if (teraz - pamiec.ostatni[id] > 86400000) delete pamiec.ostatni[id];\nfor (const id in pamiec.urwane) if (teraz - pamiec.urwane[id] > 86400000) delete pamiec.urwane[id];\nreturn wyjscie;"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,

@@ -3,7 +3,7 @@
   "nodes": [
     {
       "parameters": {
-        "text": "=Od: {{ $json.From }}\n  Temat: {{ $json.Subject }}\n  Treść: {{ ($json.text || $json.snippet || '').slice(0, 2000) }}",
+        "text": "=Od: {{ $json.From }}\n  Temat: {{ $json.Subject }}\n  Treść: {{ ($json.text || $json.snippet || '').replace(/[\\u034F\\u00AD\\u200B-\\u200F\\u2060\\uFEFF]/g, '').replace(/\\s+/g, ' ').trim().slice(0, 2000) }}",
         "schemaType": "manual",
         "inputSchema": " {\n    \"type\": \"object\",\n    \"properties\": {\n      \"kategoria\": {\"type\": \"string\", \"enum\": [\"Klient\", \"Faktury,Płatności\", \"Praca, Współpraca\", \"Platformy Vinted,Olx,Allegro\", \"Inne\"]},\n      \"priorytet\": {\"type\": \"string\", \"enum\": [\"Wysoki\", \"Średni\", \"Niski\"]}\n    },\n    \"required\": [\"kategoria\", \"priorytet\"]\n  }",
         "options": {
@@ -17,7 +17,8 @@
         -672
       ],
       "id": "4fc525e8-c788-4eba-b8b6-d429dc4cf50b",
-      "name": "Information Extractor"
+      "name": "Information Extractor",
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -55,6 +56,7 @@
         "options": {
           "temperature": 0,
           "numCtx": 8192,
+          "numPredict": 100,
           "format": "json"
         }
       },
