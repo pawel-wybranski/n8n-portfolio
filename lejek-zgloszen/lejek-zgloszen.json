@@ -307,8 +307,21 @@
         "email": "={{ $('Normalizacja').item.json.email }}",
         "additionalFields": {
           "companyName": "={{ $('Normalizacja').item.json.firma }}",
+          "customPropertiesUi": {
+            "customPropertiesValues": [
+              {
+                "property": "ocena_leada_ai",
+                "value": "={{ $('Information Extractor').item.json.output.ocena_leada }}"
+              },
+              {
+                "property": "streszczenie_ai",
+                "value": "={{ $('Information Extractor').item.json.output.streszczenie }} Uzasadnienie: {{ $('Information Extractor').item.json.output.uzasadnienie }}"
+              }
+            ]
+          },
           "firstName": "={{ $('Normalizacja').item.json.imie.split(' ')[0] }}",
-          "lastName": "={{ $('Normalizacja').item.json.imie.split(' ').slice(1).join(' ') }}"
+          "lastName": "={{ $('Normalizacja').item.json.imie.split(' ').slice(1).join(' ') }}",
+          "lifeCycleStage": "lead"
         },
         "options": {}
       },

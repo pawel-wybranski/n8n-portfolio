@@ -40,7 +40,7 @@ Człowiek zostaje tam, gdzie jest potrzebny: zatwierdza odpowiedź do potencjaln
 2. **Normalizacja.** E-mail małymi literami, przycięte pola, domyślne źródło, data przyjęcia i numer `ZGL-<id przebiegu>`.
 3. **Information Extractor** (gemma4, temperatura 0) zwraca JSON wg schematu: `kategoria` (lead / wsparcie / reklamacja / spam), `pilnosc`, `budzet_pln` (tylko gdy padła kwota), `streszczenie`, `ocena_leada` 0–100, `uzasadnienie`.
 4. **Switch po kategorii:**
-   - **lead** → HubSpot (utwórz lub zaktualizuj kontakt po e-mailu) → **szkic odpowiedzi** (Basic LLM Chain, temperatura 0.4) → Telegram *Send and Wait* z przyciskami ✅ Wyślij / ❌ Odrzuć → Gmail: wysyłka albo zapis jako wersja robocza.
+   - **lead** → HubSpot (utwórz lub zaktualizuj kontakt po e-mailu, etap *Lead*, ocena i streszczenie AI w polach kontaktu) → **szkic odpowiedzi** (Basic LLM Chain, temperatura 0.4) → Telegram *Send and Wait* z przyciskami ✅ Wyślij / ❌ Odrzuć → Gmail: wysyłka albo zapis jako wersja robocza.
    - **wsparcie / reklamacja** → sub-workflow `Utwórz zgłoszenie` → reklamacja: pilny alert na Telegram, wsparcie: mail z potwierdzeniem i numerem.
    - **spam** → tabela `spam_log` z uzasadnieniem AI (do przejrzenia, nic nie znika bez śladu).
    - **Fallback** (kategoria spoza listy) → Telegram „do ręcznej obsługi”.
@@ -51,6 +51,9 @@ Człowiek zostaje tam, gdzie jest potrzebny: zatwierdza odpowiedź do potencjaln
 
 - **Klient nie czeka na AI.** Odpowiedź `202` wychodzi przed klasyfikacją, więc formularz odpowiada w ułamku sekundy, nawet gdy model liczy kilka sekund albo nie działa.
 - **Awaria AI nie gubi zgłoszenia.** Extractor i szkic mają wyjścia błędu (*error output*). Gdy Ollama padnie, zgłoszenie z powodem („błąd AI: fetch failed”) i pełną treścią trafia na Telegram do ręcznej obsługi. Na nieprzewidziane błędy (np. wygasły token Gmaila) jest osobny workflow błędów.
+- **Wynik AI widoczny w CRM.** Kontakt w HubSpocie dostaje etap *Lead* (Lifecycle stage) i dwa własne pola: `ocena_leada_ai` (0–100) oraz `streszczenie_ai` (streszczenie + uzasadnienie oceny). Handlowiec widzi na karcie kontaktu, kogo obsłużyć najpierw, a przy próbie manipulacji AI także ostrzeżenie.
+
+  ![Karta kontaktu w HubSpocie z oceną i streszczeniem AI](hubspot.png)
 - **Idempotencja.** HubSpot: *Create or Update* po e-mailu (dwa razy ten sam lead = jeden kontakt). Tabele: upsert po numerze zgłoszenia.
 - **Ponowienia.** HubSpot i wysyłka Gmail: 3 próby co 5 s.
 - **Człowiek zatwierdza, AI nie wysyła samo.** Szkic do potencjalnego klienta zawsze przechodzi przez Telegram. Odrzucony trafia do wersji roboczych Gmaila, żeby można go było poprawić ręcznie.
@@ -63,7 +66,7 @@ Człowiek zostaje tam, gdzie jest potrzebny: zatwierdza odpowiedź do potencjaln
 
 | Przypadek | Oczekiwane | Wynik |
 |---|---|---|
-| Lead z budżetem (Anna, 5 tys. zł) | lead, HubSpot, szkic forma Pani, Telegram ✅/❌ | ✅ ocena 95, budżet 5000, oba warianty zatwierdzenia działają |
+| Lead z budżetem (Anna, 5 tys. zł) | lead, HubSpot, szkic forma Pani, Telegram ✅/❌ | ✅ ocena 85–95 (zależnie od wersji promptu), budżet 5000, oba warianty zatwierdzenia działają, ocena i streszczenie zapisane w HubSpocie |
 | Lead – mężczyzna | szkic w formie Pan | ✅ po poprawce promptu (wcześniej „Rozumiem, że poszukuje…” bez podmiotu) |
 | Lead bez budżetu | `budzet_pln: null`, szkic bez kwot | ✅ ocena 80, brak wymyślonych cen |
 | Lead – nietypowe imię (Oleksandr) | jedna forma w całym mailu | ✅ po poprawce (wcześniej mieszał Pan / Państwo) |
@@ -105,6 +108,7 @@ Przy pierwszym uruchomieniu w Postmanie poszedł test *Performance* (20 wirtualn
 
 - Bełkot trafia do spamu z założenia. Jeśli chaotycznie napisane prawdziwe zgłoszenia zaczną ginąć w `spam_log`, kolejnym krokiem jest kategoria `niejasne` → ręczna obsługa.
 - Oceny leadów skupiają się w przedziale 80–95, więc skala słabo różnicuje dobre leady. Do poprawy przykładami ocen w prompcie.
+- Ocena przesuwa się o kilka punktów po każdej zmianie promptu, nawet przy temperaturze 0 (ten sam lead: 95, po usunięciu powtórzonego zdania 85). Ocenę warto czytać jako przedział (wysoka / średnia / niska), a nie co do punktu.
 - **Brak limitu zapytań.** Każde poprawne zgłoszenie uruchamia AI, więc ktoś mógłby celowo zasypać formularz (sprawdzone niechcący, opis wyżej). Przed wystawieniem publicznie: limit zapytań na IP/e-mail i CAPTCHA w formularzu.
 - Przy awarii modelu Extractor czeka na odpowiedź do ok. 4 minut, zanim zgłosi błąd. Klient tego nie odczuwa (ma już `202`), ale powiadomienie o ręcznej obsłudze przychodzi z opóźnieniem.
 
@@ -112,10 +116,11 @@ Przy pierwszym uruchomieniu w Postmanie poszedł test *Performance* (20 wirtualn
 
 1. Zaimportuj oba pliki (**Workflows → Import from File**), najpierw `utworz-zgloszenie.json`, i w lejku wskaż go w node `Call 'Utwórz zgłoszenie'`.
 2. Utwórz Data Tables: `zgloszenia` (id_zgloszenia, kategoria, pilnosc, imie, email, firma, streszczenie, wiadomosc, status) i `spam_log` (id_zgloszenia, email, wiadomosc, uzasadnienie, data_przyjecia).
-3. Podepnij poświadczenia: Ollama (model `gemma4`), HubSpot (*Service Key* z prywatnej aplikacji, uprawnienia `crm.objects.contacts.read/write`), Telegram, Gmail. Zamień `TWOJE_TELEGRAM_CHAT_ID`.
-4. Opublikuj najpierw sub-workflow, potem lejek (opublikowany workflow wywołuje tylko opublikowaną wersję sub-workflow).
-5. Testy: zaimportuj kolekcję do Postmana, ustaw zmienne `email_user` / `email_domain` na własną skrzynkę testową i uruchom w Runnerze.
+3. W HubSpocie (**Settings → Data Management → Properties → Contact properties**) utwórz dwa pola: `ocena_leada_ai` (Number) i `streszczenie_ai` (Multi-line text). Bez nich HubSpot odrzuci zapis.
+4. Podepnij poświadczenia: Ollama (model `gemma4`), HubSpot (*Service Key* z prywatnej aplikacji, uprawnienia `crm.objects.contacts.read/write`), Telegram, Gmail. Zamień `TWOJE_TELEGRAM_CHAT_ID`.
+5. Opublikuj najpierw sub-workflow, potem lejek (opublikowany workflow wywołuje tylko opublikowaną wersję sub-workflow).
+6. Testy: zaimportuj kolekcję do Postmana, ustaw zmienne `email_user` / `email_domain` na własną skrzynkę testową i uruchom w Runnerze.
 
-**Technologie:** n8n · Webhook + Respond to Webhook · Information Extractor (structured output) · Basic LLM Chain · Ollama (gemma4) · HubSpot CRM · Telegram Send and Wait · Gmail · Data Tables · Execute Workflow (sub-workflow) · Error Output · Retry On Fail · Error Workflow · Postman
+**Technologie:** n8n · Webhook + Respond to Webhook · Information Extractor (structured output) · Basic LLM Chain · Ollama (gemma4) · HubSpot CRM (własne pola, Lifecycle stage) · Telegram Send and Wait · Gmail · Data Tables · Execute Workflow (sub-workflow) · Error Output · Retry On Fail · Error Workflow · Postman
 
 Pliki: [`lejek-zgloszen.json`](lejek-zgloszen.json) · [`utworz-zgloszenie.json`](utworz-zgloszenie.json) · [`testy/`](testy/) · [`lejek-zgloszen.postman_collection.json`](lejek-zgloszen.postman_collection.json)
