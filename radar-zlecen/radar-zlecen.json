@@ -51,7 +51,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Why Code: rozbicie maili z Freelancera i Useme na osobne zlecenia (parsowanie tekstu/HTML, żaden node tego nie robi)\n// Freelancer: maile po angielsku albo po polsku (od 21.11) - każdy wzorzec łapie oba warianty.\n// Useme (od 24.11): w mailu tylko kategoria + tytuł + link, bez budżetu i opisu (strona za Cloudflare - nie czytamy).\nconst NA_USD = { USD: 1, EUR: 1.08, GBP: 1.27, AUD: 0.65, CAD: 0.73, NZD: 0.6, SGD: 0.74, INR: 0.012, PLN: 0.25 };\n\nfunction zleceniaFreelancer(tekst) {\n  const lista = [];\n  const sekcja = tekst.split(/={3,}\\s*(?:Projects|Projekty)\\s*={3,}/i)[1] || '';\n  const bloki = sekcja.split(/\\n\\s*\\n/).map(b => b.trim()).filter(b => /^(?:Budget|Budżet):/im.test(b));\n  for (const b of bloki) {\n    const budzet = ((b.match(/^(?:Budget|Budżet):\\s*(.+)$/im) || [])[1] || '').trim();\n    const waluta = (budzet.match(/\\b[A-Z]{3}\\b/) || ['USD'])[0];\n    const kurs = NA_USD[waluta] ?? 0;            // nieznana waluta = 0 -> odpadnie na filtrze budżetu\n    const liczby = (budzet.match(/\\d[\\d,.]*/g) || []).map(n => parseFloat(n.replace(/,/g, '')));\n    const maxUsd = Math.round((liczby[1] ?? liczby[0] ?? 0) * kurs);\n    const godzinowy = /\\/\\s*(?:hr|godz)/i.test(budzet);\n    const sciezka = (b.match(/^\\/projects\\/\\S+?\\.html/m) || [''])[0];\n    lista.push({\n      alarm: false,\n      zrodlo: 'Freelancer',\n      tytul: b.split('\\n')[0].trim(),\n      budzet,\n      max_usd: maxUsd,\n      godzinowy,\n      budzet_ok: godzinowy ? maxUsd >= 10 : maxUsd >= 100,\n      umiejetnosci: ((b.match(/^(?:Skills|Umiejętności):\\s*(.+)$/im) || [])[1] || '').trim(),\n      opis: (b.split(/(?:Description|Opis):\\s*/i)[1] || '').split(/\\n\\/projects\\//)[0].replace(/\\s+/g, ' ').trim(),\n      url: sciezka ? 'https://www.freelancer.com' + sciezka : '',\n    });\n  }\n  return lista;\n}\n\nfunction zleceniaUseme(html) {\n  // linki idą przez śledzenie mjt.lu - prawdziwy adres useme.com jest zakodowany (base64) w ostatnim kawałku linku\n  const naUseme = (href) => {\n    if (/useme\\.com\\/pl\\/jobs\\/\\d+/.test(href)) return href;\n    try { return Buffer.from(href.split('/').pop().split('?')[0], 'base64url').toString('utf8'); } catch (e) { return ''; }\n  };\n  const czysc = (t) => t.replace(/&amp;/g, '&').replace(/&quot;/g, '\"').replace(/&#(\\d+);/g, (_, n) => String.fromCharCode(n)).trim();\n  const lista = [];\n  let kategoria = '';\n  const wzor = /Kategoria:\\s*<a[^>]*>([^<]+)<\\/a>|<li[^>]*>\\s*<a href=\"([^\"]+)\"[^>]*>([^<]+)<\\/a>/g;\n  for (const m of html.matchAll(wzor)) {\n    if (m[1]) { kategoria = czysc(m[1]); continue; }       // nagłówek kategorii - dotyczy zleceń pod nim\n    const url = naUseme(m[2]);\n    if (!/^https:\\/\\/useme\\.com\\/pl\\/jobs\\/\\d+\\/?$/.test(url)) continue;  // tylko linki do zleceń\n    lista.push({\n      alarm: false,\n      zrodlo: 'Useme',\n      tytul: czysc(m[3]),\n      budzet: 'nieznany (Useme nie podaje w mailu)',\n      max_usd: 0,\n      godzinowy: false,\n      budzet_ok: true,                                         // nie znamy budżetu - ocenia Ollama po tytule\n      umiejetnosci: kategoria,\n      opis: '',\n      url,\n    });\n  }\n  return lista;\n}\n\nconst wyniki = [];\nfor (const item of $input.all()) {\n  const odKogo = JSON.stringify(item.json.from || '').toLowerCase();\n  const zrodlo = odKogo.includes('useme') ? 'Useme' : 'Freelancer';\n  const zlecenia = zrodlo === 'Useme'\n    ? zleceniaUseme(item.json.html || item.json.textAsHtml || '')\n    : zleceniaFreelancer(item.json.text || '');\n  for (const z of zlecenia) wyniki.push({ json: z });\n  if (!zlecenia.length) {  // mail przyszedł, a nie wyciągnęliśmy z niego ani jednego zlecenia\n    wyniki.push({ json: { alarm: true, zrodlo, mail_id: item.json.id, temat: item.json.subject || '', data: item.json.date || '' } });\n  }\n}\nreturn wyniki;"
+        "jsCode": "// Why Code: rozbicie maili z Freelancera i Useme na osobne zlecenia (parsowanie tekstu/HTML, żaden node tego nie robi)\n// Freelancer: maile po angielsku albo po polsku (od 21.11) - każdy wzorzec łapie oba warianty.\n// Useme (od 24.11): w mailu tylko kategoria + tytuł + link, bez budżetu i opisu (strona za Cloudflare - nie czytamy).\nconst NA_USD = { USD: 1, EUR: 1.08, GBP: 1.27, AUD: 0.65, CAD: 0.73, NZD: 0.6, SGD: 0.74, INR: 0.012, PLN: 0.25 };\n\nfunction zleceniaFreelancer(tekst) {\n  const lista = [];\n  const sekcja = tekst.split(/={3,}\\s*(?:Projects|Projekty)\\s*={3,}/i)[1] || '';\n  const bloki = sekcja.split(/\\n\\s*\\n/).map(b => b.trim()).filter(b => /^(?:Budget|Budżet):/im.test(b));\n  for (const b of bloki) {\n    const budzet = ((b.match(/^(?:Budget|Budżet):\\s*(.+)$/im) || [])[1] || '').trim();\n    const waluta = (budzet.match(/\\b[A-Z]{3}\\b/) || ['USD'])[0];\n    const kurs = NA_USD[waluta] ?? 0;            // nieznana waluta = 0 -> odpadnie na filtrze budżetu\n    const liczby = (budzet.match(/\\d[\\d,.]*/g) || []).map(n => parseFloat(n.replace(/,/g, '')));\n    const maxUsd = Math.round((liczby[1] ?? liczby[0] ?? 0) * kurs);\n    const godzinowy = /\\/\\s*(?:hr|godz)/i.test(budzet);\n    const sciezka = (b.match(/^\\/projects\\/\\S+?\\.html/m) || [''])[0];\n    lista.push({\n      alarm: false,\n      zrodlo: 'Freelancer',\n      tytul: b.split('\\n')[0].trim(),\n      budzet,\n      max_usd: maxUsd,\n      godzinowy,\n      budzet_ok: godzinowy ? maxUsd >= 15 : maxUsd >= 100,\n      umiejetnosci: ((b.match(/^(?:Skills|Umiejętności):\\s*(.+)$/im) || [])[1] || '').trim(),\n      opis: (b.split(/(?:Description|Opis):\\s*/i)[1] || '').split(/\\n\\/projects\\//)[0].replace(/\\s+/g, ' ').trim(),\n      url: sciezka ? 'https://www.freelancer.com' + sciezka : '',\n    });\n  }\n  return lista;\n}\n\nfunction zleceniaUseme(html) {\n  // linki idą przez śledzenie mjt.lu - prawdziwy adres useme.com jest zakodowany (base64) w ostatnim kawałku linku\n  const naUseme = (href) => {\n    if (/useme\\.com\\/pl\\/jobs\\/\\d+/.test(href)) return href;\n    try { return Buffer.from(href.split('/').pop().split('?')[0], 'base64url').toString('utf8'); } catch (e) { return ''; }\n  };\n  const czysc = (t) => t.replace(/&amp;/g, '&').replace(/&quot;/g, '\"').replace(/&#(\\d+);/g, (_, n) => String.fromCharCode(n)).trim();\n  const lista = [];\n  let kategoria = '';\n  const wzor = /Kategoria:\\s*<a[^>]*>([^<]+)<\\/a>|<li[^>]*>\\s*<a href=\"([^\"]+)\"[^>]*>([^<]+)<\\/a>/g;\n  for (const m of html.matchAll(wzor)) {\n    if (m[1]) { kategoria = czysc(m[1]); continue; }       // nagłówek kategorii - dotyczy zleceń pod nim\n    const url = naUseme(m[2]);\n    if (!/^https:\\/\\/useme\\.com\\/pl\\/jobs\\/\\d+\\/?$/.test(url)) continue;  // tylko linki do zleceń\n    lista.push({\n      alarm: false,\n      zrodlo: 'Useme',\n      tytul: czysc(m[3]),\n      budzet: 'nieznany (Useme nie podaje w mailu)',\n      max_usd: 0,\n      godzinowy: false,\n      budzet_ok: true,                                         // nie znamy budżetu - ocenia Ollama po tytule\n      umiejetnosci: kategoria,\n      opis: '',\n      url,\n    });\n  }\n  return lista;\n}\n\nconst wyniki = [];\nfor (const item of $input.all()) {\n  const odKogo = JSON.stringify(item.json.from || '').toLowerCase();\n  const zrodlo = odKogo.includes('useme') ? 'Useme' : 'Freelancer';\n  const zlecenia = zrodlo === 'Useme'\n    ? zleceniaUseme(item.json.html || item.json.textAsHtml || '')\n    : zleceniaFreelancer(item.json.text || '');\n  for (const z of zlecenia) wyniki.push({ json: z });\n  if (!zlecenia.length) {  // mail przyszedł, a nie wyciągnęliśmy z niego ani jednego zlecenia\n    wyniki.push({ json: { alarm: true, zrodlo, mail_id: item.json.id, temat: item.json.subject || '', data: item.json.date || '' } });\n  }\n}\nreturn wyniki;"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -122,6 +122,11 @@
               "required": true
             },
             {
+              "name": "czerwone_flagi",
+              "description": "Trafione czerwone flagi z listy w prompcie, po przecinku, albo \"brak\".",
+              "required": true
+            },
+            {
               "name": "powod",
               "description": "Jedno krótkie zdanie dlaczego taka ocena.",
               "required": true
@@ -129,13 +134,13 @@
             {
               "name": "ocena",
               "type": "number",
-              "description": "Ocena 0-10, jak bardzo zlecenie pasuje do profilu freelancera.",
+              "description": "Ocena 0-10, nie wyższa niż sufit z kategorii i flag.",
               "required": true
             }
           ]
         },
         "options": {
-          "systemPromptTemplate": "Oceniasz zlecenia dla freelancera. Najpierw ustal kategorię zlecenia (pole kategoria) z tytułu i opisu. Kategorie portali typu \"Programowanie i IT\" są ogólne i nic nie mówią - nie kieruj się nimi.\n\nKategoria wyznacza maksymalną ocenę:\n- automatyzacja (n8n, Make, Zapier, automatyzacja procesów, maili, raportów) - do 10\n- chatbot AI (bot na stronę, Telegram, WhatsApp, asystent AI) - do 10\n- integracja API (łączenie systemów, webhooki, synchronizacja danych) - do 10\n- scraping danych - do 9\n- raporty i arkusze (Google Sheets, Excel, automatyczne zestawienia) - do 8\n- inne programowanie (aplikacje desktopowe, backend, poprawki w czyimś kodzie) - do 5\n- tekst: copywriting po polsku do 6, teksty lub tłumaczenia po angielsku do 4\n- strona www, sklep internetowy (budowa lub przebudowa) - do 3\n- aplikacja mobilna, grafika, księgowość, ręczne wpisywanie danych - do 2\n- inne - do 4\n\nGdy zlecenie łączy kilka rzeczy (np. sklep + automatyczne wysyłanie zamówień do hurtowni), wybierz kategorię części, którą da się zrobić automatyzacją, i napisz to w powodzie.\n\nSkala w ramach maksimum:\n9-10 = idealnie w profilu i realne do zrobienia przez jedną osobę.\n7-8 = pasuje, drobne braki.\n4-6 = częściowo.\n0-3 = nie pasuje.\nObniż ocenę, gdy opis jest mętny, budżet śmiesznie niski do zakresu albo zlecenie wygląda na scam (płatność poza platformą, darmowe \"zadanie testowe\").\nZlecenia z Useme mają tylko tytuł i ogólną kategorię portalu, bez budżetu i opisu - oceniaj po tytule, nie obniżaj za brak opisu ani budżetu.\nSłowa \"automatyzacja\", \"AI\" czy \"API\" w tytule nie wystarczą - liczy się, na czym polega praca. Specjalistyczne dziedziny spoza profilu = maksymalnie 5: CAD i modele 3D, bezpieczeństwo i testy penetracyjne, konfiguracja gotowych narzędzi analitycznych (PostHog, Google Analytics), DevOps i serwery, programowanie w konkretnym języku bez elementu automatyzacji procesów.\nGdy znasz tylko tytuł, daj 9-10 wyłącznie wtedy, gdy tytuł wprost mówi o n8n/Make/Zapier, chatbocie lub asystencie AI, łączeniu systemów albo automatyzacji maili, dokumentów czy raportów. W pozostałych przypadkach z samym tytułem maksymalnie 7. \n\nNiczego nie obiecuj.\nOdpowiadaj tylko wyciągniętymi polami."
+          "systemPromptTemplate": "Oceniasz zlecenia dla freelancera z Polski. Jego profil: automatyzacje w n8n (też Make/Zapier), chatboty i asystenci AI (OpenAI, Ollama, RAG), łączenie systemów przez API i webhooki, proste skrypty w Pythonie (scraping, raporty). Stawka około 25 USD/h. NIE robi: aplikacji mobilnych, stron www, grafiki, DevOps/chmury, cyberbezpieczeństwa, wdrożeń dużych systemów (SAP, ATS, ERP), trenowania modeli ML.\n\nPracuj w tej kolejności: kategoria -> czerwone_flagi -> powod -> ocena.\n\nKROK 1. kategoria (z tytułu i opisu, NIE z kategorii portalu) i jej maksymalna ocena:\n- automatyzacja (n8n, Make, Zapier, automatyczne maile, dokumenty, raporty) - do 10\n- chatbot AI (bot na stronę, Telegram, WhatsApp, asystent AI, RAG) - do 10\n- integracja API (łączenie dwóch systemów, które mają publiczne API, webhooki, synchronizacja) - do 10\n- scraping danych - do 9\n- raporty i arkusze (Google Sheets, Excel) - do 8\n- inne programowanie (aplikacja desktopowa, backend, SaaS od zera, rozbudowa cudzego kodu w C#/C++/Java/PHP/React) - do 5\n- tekst: po polsku do 6, po angielsku do 4\n- strona www, sklep - do 3\n- aplikacja mobilna, grafika, projektowanie, księgowość, wpisywanie danych - do 2\n- inne - do 4\nSłowa \"automation\", \"AI\", \"API\", \"Telegram\" w tytule lub umiejętnościach NIE przesądzają o kategorii. Liczy się, na czym polega praca.\n\nKROK 2. czerwone_flagi. Flagę dajesz TYLKO wtedy, gdy w tytule, budżecie lub opisie jest na nią konkretny dowód. W razie wątpliwości - bez flagi. Większość dobrych zleceń ma \"brak\".\n- SPAM/REGULAMIN: masowe wiadomości lub dodawanie ludzi bez ich zgody, obchodzenie limitów platform, fałszywe konta, boty do giełd/opcji binarnych/kasyn (np. Pocket Option), nabijanie wyświetleń -> max 2\n- LOKALIZACJA: opis wprost wymaga mieszkania w kraju poza Polską/UE (np. \"must live in the US\", \"freelancer in India\") lub ojczystego języka innego niż polski -> max 2\n- NIE PRACA: testerzy, ankiety, \"darmowe zadanie testowe\", płatność poza platformą -> max 2\n- SPECJALISTA DZIEDZINOWY: wdrożenie lub konsulting wąskiego systemu branżowego (SAP, AVEVA, ERP, ATS typu Greenhouse), standardy medyczne (ABDM, HL7), audyty zgodności (SOC 2), szkolenie zespołu -> max 4. NIE dotyczy CRM-ów i narzędzi marketingowych z API (GoHighLevel, HubSpot, Pipedrive, Shopify, Allegro, Baselinker) - to zwykła integracja.\n- POZA PROFILEM TECHNICZNYM: DevOps, chmura i Terraform, serwery, NAS, cyberbezpieczeństwo, trenowanie modeli ML, CAD/3D, konfiguracja narzędzi analitycznych (PostHog, GA) -> max 5. NIE dotyczy chatbotów z OpenAI, RAG i baz wektorowych (Pinecone, Supabase) - to jest W profilu.\n- BRAK API: publikowanie lub działanie w serwisie bez publicznego API, który blokuje boty (chińskie serwisy typu Douyin/WeChat, cudza bramka płatności, wnętrze cudzej aplikacji desktopowej) -> max 5. NIE dotyczy scrapingu ani automatyzacji przeglądarki (Playwright, Selenium) - to jest w profilu.\n- MĘTNY OPIS: opis jest, ale nie da się z niego ustalić, co ma powstać -> max 5.\nDla zleceń z Useme NIGDY nie dawaj flagi MĘTNY OPIS - tam z natury nie ma opisu.\nBudżetu nie oceniasz flagami - zbyt niskie stawki odsiewa wcześniejszy krok. Gdy stała kwota jest wyraźnie za mała do zakresu, napisz to w powodzie i obniż ocenę o 1-2.\nWpisz trafione flagi po przecinku (nazwy z listy). Gdy żadna nie pasuje, wpisz \"brak\".\n\nKROK 3. powod: jedno krótkie zdanie po polsku - na czym polega praca i co zdecydowało o ocenie.\n\nKROK 4. ocena: najniższy sufit z kategorii i flag (każda flaga = ocena najwyżej 5), a w jego ramach:\n9-10 = dokładnie profil, wykonalne przez jedną osobę w rozsądnym czasie;\n7-8 = pasuje, drobne braki;\n4-6 = częściowo;\n0-3 = nie pasuje.\nOcena nigdy nie może przekroczyć sufitu.\n\nZlecenia z Useme: znany tylko tytuł i ogólna kategoria portalu, bez budżetu i opisu. Nie obniżaj za brak opisu ani budżetu (to nie jest MĘTNY OPIS). Z samym tytułem 9-10 tylko wtedy, gdy tytuł wprost mówi o n8n/Make/Zapier, chatbocie lub asystencie AI, łączeniu systemów albo automatyzacji maili, dokumentów czy raportów; inaczej maksymalnie 7.\n\nPrzykłady:\nZlecenie: \"Telegram Member Migration\" - add 20k usernames to a new group, $250-750\n-> kategoria: integracja API; czerwone_flagi: SPAM/REGULAMIN; ocena: 1\nZlecenie: \"Python scraper for product prices\" - daily CSV from 3 shops, $15-25 USD/godz.\n-> kategoria: scraping danych; czerwone_flagi: brak; ocena: 8\nZlecenie: \"AI lead follow-up in n8n\" - new lead from form -> AI email + CRM update, $250-750\n-> kategoria: automatyzacja; czerwone_flagi: brak; ocena: 10\nZlecenie z Useme: \"Integracja sklepu Shopify z Google Sheets\" (tylko tytuł)\n-> kategoria: integracja API; czerwone_flagi: brak; ocena: 9\nZlecenie: \"Automation engineer for SOC 2 platform\" - freelancer in India, $8-15 USD/godz.\n-> kategoria: inne programowanie; czerwone_flagi: SPECJALISTA DZIEDZINOWY, LOKALIZACJA; ocena: 1\n\nNiczego nie obiecuj. Odpowiadaj tylko wyciągniętymi polami."
         }
       },
       "type": "@n8n/n8n-nodes-langchain.informationExtractor",
@@ -181,6 +186,16 @@
                 "type": "number",
                 "operation": "gte"
               }
+            },
+            {
+              "id": "aa56cf69-d300-483c-8fab-92d6a34c3832",
+              "leftValue": "={{ $json.output.czerwone_flagi.trim().toLowerCase().startsWith('brak') }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
             }
           ],
           "combinator": "and"
@@ -213,7 +228,7 @@
     },
     {
       "parameters": {
-        "content": "Piszesz krótką ofertę (bid) do projektu na Freelancer.com, jako sam freelancer, w pierwszej osobie.\n\nPROJEKT\nTytuł: (tytuł zlecenia)\nBudżet: (budżet)\nUmiejętności: (wymagane skille)\nOpis: (opis zlecenia)\n\nFAKTY O MNIE (używaj tylko tych, nigdy nie wymyślaj niczego innego):\n- Buduję automatyzacje w n8n z modelami AI (OpenAI, lokalne modele przez Ollamę), REST API i webhookami.\n- Co zbudowałem: sorter Gmaila z AI, codzienny poranny raport, monitor cen w sklepach internetowych, workflow do zbierania leadów, bot na Telegramie odpowiadający głosówkami.\n- Jestem nowy na Freelancerze, nie mam jeszcze opinii. Jestem z Polski.\n\nZASADY:\n- Maks. 6 krótkich zdań (zamiast 70-120 słów).\n- Jeśli projekt wymaga umiejętności spoza moich faktów (grafika, pisanie, marketing), nie przypisuj ich sobie. Napisz tylko, którą część mogę zautomatyzować, albo że to poza moim zakresem.\n- Nie wymyślaj doświadczenia, klientów, lat, liczb, wyników ani gwarancji typu \"100%\".\n- Pisz jak normalny człowiek, prostym angielskim. Nigdy nie używaj słów: leverage, robust, seamless(ly), crucial, ensure, streamline, dedicated, cutting-edge.",
+        "content": "Piszesz krótką ofertę (bid) do projektu na Freelancer.com/Useme, jako sam freelancer, w pierwszej osobie.\n\nPROJEKT\nTytuł: (tytuł zlecenia)\nBudżet: (budżet)\nUmiejętności: (wymagane skille)\nOpis: (opis zlecenia)\n\nFAKTY O MNIE (używaj tylko tych, nigdy nie wymyślaj niczego innego):\n- Buduję automatyzacje w n8n z modelami AI (OpenAI, lokalne modele przez Ollamę), REST API i webhookami.\n- Co zbudowałem: sorter Gmaila z AI, codzienny poranny raport, monitor cen w sklepach internetowych, workflow do zbierania leadów, bot na Telegramie odpowiadający głosówkami.\n- Jestem nowy na Freelancerze, nie mam jeszcze opinii. Jestem z Polski.\n\nZASADY:\n- Maks. 6 krótkich zdań (zamiast 70-120 słów).\n- Jeśli projekt wymaga umiejętności spoza moich faktów (grafika, pisanie, marketing), nie przypisuj ich sobie. Napisz tylko, którą część mogę zautomatyzować, albo że to poza moim zakresem.\n- Nie wymyślaj doświadczenia, klientów, lat, liczb, wyników ani gwarancji typu \"100%\".\n- Pisz jak normalny człowiek, prostym angielskim. Nigdy nie używaj słów: leverage, robust, seamless(ly), crucial, ensure, streamline, dedicated, cutting-edge.",
         "height": 720,
         "width": 336
       },
@@ -257,7 +272,11 @@
         -416
       ],
       "id": "b5342e7e-445d-418d-a555-882796fad1b0",
-      "name": "Do mnie na Telegram"
+      "name": "Do mnie na Telegram",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "maxTries": 4,
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -375,6 +394,17 @@
       ],
       "id": "fd3eeb54-5070-4591-9ca3-ba0b88743f23",
       "name": "Maile z zleceniami"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1152,
+        -592
+      ],
+      "id": "1444cb8a-4926-4c31-a1c6-a8ad0cb648ab",
+      "name": "When clicking ‘Execute workflow’"
     }
   ],
   "connections": {
@@ -556,6 +586,17 @@
         [
           {
             "node": "Rozbij na zlecenia",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Ollama żyjesz ?",
             "type": "main",
             "index": 0
           }
