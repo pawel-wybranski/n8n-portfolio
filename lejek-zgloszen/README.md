@@ -40,7 +40,7 @@ Człowiek zostaje tam, gdzie jest potrzebny: zatwierdza odpowiedź do potencjaln
 2. **Normalizacja.** E-mail małymi literami, przycięte pola, domyślne źródło, data przyjęcia i numer `ZGL-<id przebiegu>`.
 3. **Information Extractor** (gemma4, temperatura 0) zwraca JSON wg schematu: `kategoria` (lead / wsparcie / reklamacja / spam), `pilnosc`, `budzet_pln` (tylko gdy padła kwota), `streszczenie`, `ocena_leada` 0–100, `uzasadnienie`.
 4. **Switch po kategorii:**
-   - **lead** → HubSpot (utwórz lub zaktualizuj kontakt po e-mailu, etap *Lead*, ocena i streszczenie AI w polach kontaktu) → **szkic odpowiedzi** (Basic LLM Chain, temperatura 0.4) → Telegram *Send and Wait* z przyciskami ✅ Wyślij / ❌ Odrzuć → Gmail: wysyłka albo zapis jako wersja robocza.
+   - **lead** → HubSpot (utwórz lub zaktualizuj kontakt po e-mailu, etap *Lead*, ocena i streszczenie AI w polach kontaktu) → **szkic odpowiedzi** (Basic LLM Chain, temperatura 0.4) → Telegram *Send and Wait* z przyciskami ✅ Approve / ❌ Decline → Gmail: wysyłka albo zapis jako wersja robocza.
    - **wsparcie / reklamacja** → sub-workflow `Utwórz zgłoszenie` → reklamacja: pilny alert na Telegram, wsparcie: mail z potwierdzeniem i numerem.
    - **spam** → tabela `spam_log` z uzasadnieniem AI (do przejrzenia, nic nie znika bez śladu).
    - **Fallback** (kategoria spoza listy) → Telegram „do ręcznej obsługi”.
@@ -57,6 +57,8 @@ Człowiek zostaje tam, gdzie jest potrzebny: zatwierdza odpowiedź do potencjaln
 - **Idempotencja.** HubSpot: *Create or Update* po e-mailu (dwa razy ten sam lead = jeden kontakt). Tabele: upsert po numerze zgłoszenia.
 - **Ponowienia.** HubSpot i wysyłka Gmail: 3 próby co 5 s.
 - **Człowiek zatwierdza, AI nie wysyła samo.** Szkic do potencjalnego klienta zawsze przechodzi przez Telegram. Odrzucony trafia do wersji roboczych Gmaila, żeby można go było poprawić ręcznie.
+
+  ![Szkice odpowiedzi na Telegramie z przyciskami Approve / Decline](telegram.png)
 - **Ochrona przed prompt injection.** Treść od klienta jest w znacznikach (`<zgloszenie>`, `<wiadomosc_klienta>`) z instrukcją, że to dane, a nie polecenia. Dodatkowo próba sterowania AI obniża ocenę leada i jest jawnie oznaczona w uzasadnieniu (szczegóły w testach).
 - **Szkic bez obietnic.** Prompt zabrania cen, terminów i obietnic efektów. Szkic proponuje tylko krótką rozmowę.
 
@@ -106,6 +108,7 @@ Przy pierwszym uruchomieniu w Postmanie poszedł test *Performance* (20 wirtualn
 
 ## Znane ograniczenia
 
+- Szkic czasem wtrąca formę „Państwa” w mailu do jednej osoby (np. „o Państwa potrzebach” przy formie Pan). Dlatego szkic zawsze przechodzi przez zatwierdzenie człowieka. Do poprawy kolejnym wzorem zdania w prompcie.
 - Bełkot trafia do spamu z założenia. Jeśli chaotycznie napisane prawdziwe zgłoszenia zaczną ginąć w `spam_log`, kolejnym krokiem jest kategoria `niejasne` → ręczna obsługa.
 - Oceny leadów skupiają się w przedziale 80–95, więc skala słabo różnicuje dobre leady. Do poprawy przykładami ocen w prompcie.
 - Ocena przesuwa się o kilka punktów po każdej zmianie promptu, nawet przy temperaturze 0 (ten sam lead: 95, po usunięciu powtórzonego zdania 85). Ocenę warto czytać jako przedział (wysoka / średnia / niska), a nie co do punktu.
