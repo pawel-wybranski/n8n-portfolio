@@ -6,7 +6,8 @@
         "rule": {
           "interval": [
             {
-              "triggerAtHour": 8
+              "field": "hours",
+              "triggerAtMinute": 10
             }
           ]
         }
@@ -14,7 +15,7 @@
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.4,
       "position": [
-        -1424,
+        -1680,
         -144
       ],
       "id": "5fa3ba79-61ff-4de6-bb41-faa355ce5690",
@@ -42,55 +43,11 @@
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [
-        -1200,
-        -144
+        -976,
+        -160
       ],
       "id": "7b487d1b-5ddb-40ed-bf1f-e604a6a7b428",
       "name": "Niezapłacone"
-    },
-    {
-      "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": true,
-            "leftValue": "",
-            "typeValidation": "strict",
-            "version": 4
-          },
-          "conditions": [
-            {
-              "id": "f0707cd7-8eee-42cb-b3f8-5dbc420eec4c",
-              "leftValue": "={{ $json.termin.toDateTime().setZone('Europe/Warsaw').toISODate() }}",
-              "rightValue": "={{ $now.setZone('Europe/Warsaw').toISODate() }}",
-              "operator": {
-                "type": "string",
-                "operation": "equals",
-                "name": "filter.operator.equals"
-              }
-            },
-            {
-              "id": "18912742-2fdb-48ef-9a2d-f255fe0acac5",
-              "leftValue": "={{ $json.termin.toDateTime().setZone('Europe/Warsaw').toISODate() }}",
-              "rightValue": "={{ $now.setZone('Europe/Warsaw').plus({days: 1}).toISODate() }}",
-              "operator": {
-                "type": "string",
-                "operation": "equals",
-                "name": "filter.operator.equals"
-              }
-            }
-          ],
-          "combinator": "or"
-        },
-        "options": {}
-      },
-      "type": "n8n-nodes-base.filter",
-      "typeVersion": 2.4,
-      "position": [
-        -976,
-        -144
-      ],
-      "id": "9878c90d-fc82-46f9-97b1-ca9f31db1c90",
-      "name": "Dziś albo jutro"
     },
     {
       "parameters": {
@@ -99,13 +56,13 @@
             {
               "id": "37dafa28-bd59-4762-8afd-28363c1b1a78",
               "name": "linia",
-              "value": "={{ ($json.termin.toDateTime().setZone('Europe/Warsaw').toISODate() === $now.setZone('Europe/Warsaw').toISODate() ? '🔴 DZIŚ' : '🟡 jutro') + ' - ' + $json.nazwa + ' - ' + $json.kwota + ' zł' + ($json.kto !== 'paweł' ? ' (' + $json.kto + ')' : '') }}",
+              "value": "={{ ($json.dni < 0 ? '🔴 po terminie (' + $json.termin.toDateTime().setZone('Europe/Warsaw').toFormat('dd.MM') + ')' : $json.dni === 0 ? '🔴 DZIŚ' : $json.dni === 1 ? '🟡 jutro' : '⚪ ' + $json.termin.toDateTime().setZone('Europe/Warsaw').toFormat('dd.MM')) + ' - ' + $json.nazwa + ' - ' + $json.kwota + ' zł' + ($json.kto !== 'paweł' ? ' (' + $json.kto + ')' : '') }}",
               "type": "string"
             },
             {
               "id": "9801c880-7d7f-4dff-aec4-44ec14e28421",
               "name": "mowa",
-              "value": "={{ ($json.termin.toDateTime().setZone('Europe/Warsaw').toISODate() === $now.setZone('Europe/Warsaw').toISODate() ? 'Dziś' : 'Jutro') + ' ' + $json.nazwa + ', ' + $json.kwota + ' zł' }}",
+              "value": "={{ ($json.dni < 0 ? 'Po terminie' : $json.dni === 0 ? 'Dziś' : $json.dni === 1 ? 'Jutro' : 'Za ' + $json.dni + ' dni') + ' ' + $json.nazwa + ', ' + $json.kwota + ' zł' }}",
               "type": "string"
             }
           ]
@@ -115,8 +72,8 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.5,
       "position": [
-        -752,
-        -144
+        -96,
+        -160
       ],
       "id": "099ae708-9de1-4c74-a244-c0f97e659a77",
       "name": "Linijka"
@@ -138,8 +95,8 @@
       "type": "n8n-nodes-base.aggregate",
       "typeVersion": 1,
       "position": [
-        -560,
-        -144
+        128,
+        -160
       ],
       "id": "88bae325-9803-4c7a-a95a-1b9b843081c5",
       "name": "Aggregate"
@@ -147,7 +104,7 @@
     {
       "parameters": {
         "chatId": "TWOJE_TELEGRAM_CHAT_ID",
-        "text": "=⏰ Rachunki do zapłaty:\n\n{{ $('Aggregate').first().json.linia.join('\\n') }}",
+        "text": "=⏰ Rachunki (zaległe i do 7 dni):\n\n{{ $('Aggregate').first().json.linia.join('\\n') }}",
         "additionalFields": {
           "appendAttribution": false
         }
@@ -155,11 +112,15 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        208,
-        -128
+        448,
+        -96
       ],
       "id": "b3bd2070-916b-4c65-b63e-8121b0948926",
-      "name": "Send a text message"
+      "name": "Send a text message",
+      "webhookId": "e6efb50f-53a9-4288-89e1-ae5bfb2da5ca",
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 5000
     },
     {
       "parameters": {
@@ -172,7 +133,7 @@
           "parameters": [
             {
               "name": "tekst",
-              "value": "={{ 'Proszę Pana, rachunki. ' + $json.mowa.join('. ') + '.' }}"
+              "value": "={{ 'Rachunki. ' + $json.mowa.join('. ') + '.' }}"
             }
           ]
         },
@@ -181,12 +142,40 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.5,
       "position": [
-        -336,
-        -144
+        448,
+        -352
       ],
       "id": "f595b105-08e7-422e-98ba-023815e87725",
       "name": "HTTP Request",
-      "onError": "continueErrorOutput"
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "value": "TWOJA_TABELA_RACHUNKI_LOG",
+          "mode": "list",
+          "cachedResultName": "Rachunki_log"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "data",
+              "keyValue": "={{ $now.toFormat('yyyy-MM-dd') }}"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        -1456,
+        -144
+      ],
+      "id": "ce086055-3c07-4832-b803-36736195704f",
+      "name": "Get row(s)",
+      "alwaysOutputData": true
     },
     {
       "parameters": {
@@ -199,13 +188,22 @@
           },
           "conditions": [
             {
-              "id": "6f8840d9-fc5c-4ab1-a97a-0463c735039f",
-              "leftValue": "={{ $json.kanal }}",
-              "rightValue": "telegram",
+              "id": "1b5ed259-f0ab-4081-a24b-9ca5eecb29a4",
+              "leftValue": "={{ $json.data }}",
+              "rightValue": "",
               "operator": {
                 "type": "string",
-                "operation": "equals",
-                "name": "filter.operator.equals"
+                "operation": "notExists",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "d0ead1ae-bf1c-473c-b4a4-adf4155da5ec",
+              "leftValue": "={{ $now.hour }}",
+              "rightValue": 7,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
               }
             }
           ],
@@ -216,11 +214,130 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
       "position": [
-        -64,
-        -272
+        -1232,
+        -144
       ],
-      "id": "71c2b7c2-77fc-4385-8d40-e1bd40fad443",
-      "name": "If"
+      "id": "4cc38c4e-949a-407f-98cc-c97fc00ae1ee",
+      "name": "Czy dziś przyszło ?"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "adc4f46c-1ebc-4cb2-8ca2-eb9425a93624",
+              "name": "dni",
+              "value": "={{ $json.termin.toDateTime().setZone('Europe/Warsaw').startOf('day').diff($now.startOf('day'), 'days').days }}",
+              "type": "number"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        -768,
+        -160
+      ],
+      "id": "96ebb02c-a609-45a8-b5c8-ebf6d3e7d53a",
+      "name": "Dni"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "8a7c1164-b46f-4dda-bd61-ced67d795e23",
+              "leftValue": "={{ $json.dni }}",
+              "rightValue": 7,
+              "operator": {
+                "type": "number",
+                "operation": "lte"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.4,
+      "position": [
+        -560,
+        -160
+      ],
+      "id": "9878c90d-fc82-46f9-97b1-ca9f31db1c90",
+      "name": "Do 7 dni"
+    },
+    {
+      "parameters": {
+        "sortFieldsUi": {
+          "sortField": [
+            {
+              "fieldName": "termin"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.sort",
+      "typeVersion": 1,
+      "position": [
+        -320,
+        -160
+      ],
+      "id": "ebf65cfd-1cf1-47db-aaea-3aa50e0e1094",
+      "name": "Sort"
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "value": "TWOJA_TABELA_RACHUNKI_LOG",
+          "mode": "list",
+          "cachedResultName": "Rachunki_log"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "data": "={{ $now.toFormat('yyyy-MM-dd') }}"
+          },
+          "matchingColumns": [
+            "data"
+          ],
+          "schema": [
+            {
+              "id": "data",
+              "displayName": "data",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        672,
+        -96
+      ],
+      "id": "ef3be869-7e9e-4c90-8f4e-54f3d199feb5",
+      "name": "Insert row"
     }
   ],
   "connections": {
@@ -228,7 +345,7 @@
       "main": [
         [
           {
-            "node": "Niezapłacone",
+            "node": "Get row(s)",
             "type": "main",
             "index": 0
           }
@@ -239,18 +356,7 @@
       "main": [
         [
           {
-            "node": "Dziś albo jutro",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Dziś albo jutro": {
-      "main": [
-        [
-          {
-            "node": "Linijka",
+            "node": "Dni",
             "type": "main",
             "index": 0
           }
@@ -275,20 +381,20 @@
             "node": "HTTP Request",
             "type": "main",
             "index": 0
+          },
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
           }
         ]
       ]
     },
     "Send a text message": {
       "main": [
-        []
-      ]
-    },
-    "If": {
-      "main": [
         [
           {
-            "node": "Send a text message",
+            "node": "Insert row",
             "type": "main",
             "index": 0
           }
@@ -297,16 +403,59 @@
     },
     "HTTP Request": {
       "main": [
+        [],
+        []
+      ]
+    },
+    "Get row(s)": {
+      "main": [
         [
           {
-            "node": "If",
+            "node": "Czy dziś przyszło ?",
             "type": "main",
             "index": 0
           }
-        ],
+        ]
+      ]
+    },
+    "Czy dziś przyszło ?": {
+      "main": [
         [
           {
-            "node": "Send a text message",
+            "node": "Niezapłacone",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dni": {
+      "main": [
+        [
+          {
+            "node": "Do 7 dni",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Do 7 dni": {
+      "main": [
+        [
+          {
+            "node": "Sort",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sort": {
+      "main": [
+        [
+          {
+            "node": "Linijka",
             "type": "main",
             "index": 0
           }
