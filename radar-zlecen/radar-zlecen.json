@@ -43,15 +43,15 @@
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
       "position": [
-        -928,
-        -80
+        -656,
+        -144
       ],
       "id": "f8015c5e-76df-444a-a0a8-060b5e5c48a4",
       "name": "Ollama śpi"
     },
     {
       "parameters": {
-        "jsCode": "// Why Code: rozbicie maili z Freelancera i Useme na osobne zlecenia (parsowanie tekstu/HTML, żaden node tego nie robi)\n// Freelancer: maile po angielsku albo po polsku (od 21.11) - każdy wzorzec łapie oba warianty.\n// Useme (od 24.11): w mailu tylko kategoria + tytuł + link, bez budżetu i opisu (strona za Cloudflare - nie czytamy).\nconst NA_USD = { USD: 1, EUR: 1.08, GBP: 1.27, AUD: 0.65, CAD: 0.73, NZD: 0.6, SGD: 0.74, INR: 0.012, PLN: 0.25 };\n\nfunction zleceniaFreelancer(tekst) {\n  const lista = [];\n  const sekcja = tekst.split(/={3,}\\s*(?:Projects|Projekty)\\s*={3,}/i)[1] || '';\n  const bloki = sekcja.split(/\\n\\s*\\n/).map(b => b.trim()).filter(b => /^(?:Budget|Budżet):/im.test(b));\n  for (const b of bloki) {\n    const budzet = ((b.match(/^(?:Budget|Budżet):\\s*(.+)$/im) || [])[1] || '').trim();\n    const waluta = (budzet.match(/\\b[A-Z]{3}\\b/) || ['USD'])[0];\n    const kurs = NA_USD[waluta] ?? 0;            // nieznana waluta = 0 -> odpadnie na filtrze budżetu\n    const liczby = (budzet.match(/\\d[\\d,.]*/g) || []).map(n => parseFloat(n.replace(/,/g, '')));\n    const maxUsd = Math.round((liczby[1] ?? liczby[0] ?? 0) * kurs);\n    const godzinowy = /\\/\\s*(?:hr|godz)/i.test(budzet);\n    const sciezka = (b.match(/^\\/projects\\/\\S+?\\.html/m) || [''])[0];\n    lista.push({\n      alarm: false,\n      zrodlo: 'Freelancer',\n      tytul: b.split('\\n')[0].trim(),\n      budzet,\n      max_usd: maxUsd,\n      godzinowy,\n      budzet_ok: godzinowy ? maxUsd >= 15 : maxUsd >= 100,\n      umiejetnosci: ((b.match(/^(?:Skills|Umiejętności):\\s*(.+)$/im) || [])[1] || '').trim(),\n      opis: (b.split(/(?:Description|Opis):\\s*/i)[1] || '').split(/\\n\\/projects\\//)[0].replace(/\\s+/g, ' ').trim(),\n      url: sciezka ? 'https://www.freelancer.com' + sciezka : '',\n    });\n  }\n  return lista;\n}\n\nfunction zleceniaUseme(html) {\n  // linki idą przez śledzenie mjt.lu - prawdziwy adres useme.com jest zakodowany (base64) w ostatnim kawałku linku\n  const naUseme = (href) => {\n    if (/useme\\.com\\/pl\\/jobs\\/\\d+/.test(href)) return href;\n    try { return Buffer.from(href.split('/').pop().split('?')[0], 'base64url').toString('utf8'); } catch (e) { return ''; }\n  };\n  const czysc = (t) => t.replace(/&amp;/g, '&').replace(/&quot;/g, '\"').replace(/&#(\\d+);/g, (_, n) => String.fromCharCode(n)).trim();\n  const lista = [];\n  let kategoria = '';\n  const wzor = /Kategoria:\\s*<a[^>]*>([^<]+)<\\/a>|<li[^>]*>\\s*<a href=\"([^\"]+)\"[^>]*>([^<]+)<\\/a>/g;\n  for (const m of html.matchAll(wzor)) {\n    if (m[1]) { kategoria = czysc(m[1]); continue; }       // nagłówek kategorii - dotyczy zleceń pod nim\n    const url = naUseme(m[2]);\n    if (!/^https:\\/\\/useme\\.com\\/pl\\/jobs\\/\\d+\\/?$/.test(url)) continue;  // tylko linki do zleceń\n    lista.push({\n      alarm: false,\n      zrodlo: 'Useme',\n      tytul: czysc(m[3]),\n      budzet: 'nieznany (Useme nie podaje w mailu)',\n      max_usd: 0,\n      godzinowy: false,\n      budzet_ok: true,                                         // nie znamy budżetu - ocenia Ollama po tytule\n      umiejetnosci: kategoria,\n      opis: '',\n      url,\n    });\n  }\n  return lista;\n}\n\nconst wyniki = [];\nfor (const item of $input.all()) {\n  const odKogo = JSON.stringify(item.json.from || '').toLowerCase();\n  const zrodlo = odKogo.includes('useme') ? 'Useme' : 'Freelancer';\n  const zlecenia = zrodlo === 'Useme'\n    ? zleceniaUseme(item.json.html || item.json.textAsHtml || '')\n    : zleceniaFreelancer(item.json.text || '');\n  for (const z of zlecenia) wyniki.push({ json: z });\n  if (!zlecenia.length) {  // mail przyszedł, a nie wyciągnęliśmy z niego ani jednego zlecenia\n    wyniki.push({ json: { alarm: true, zrodlo, mail_id: item.json.id, temat: item.json.subject || '', data: item.json.date || '' } });\n  }\n}\nreturn wyniki;"
+        "jsCode": "// Why Code: rozbicie maili z Freelancera i Useme na osobne zlecenia (parsowanie tekstu/HTML, żaden node tego nie robi)\n// Freelancer: maile po angielsku albo po polsku (od 21.11) - każdy wzorzec łapie oba warianty.\n// Useme (od 24.11): w mailu tylko kategoria + tytuł + link, bez budżetu i opisu (strona za Cloudflare - nie czytamy).\nconst NA_USD = { USD: 1, EUR: 1.08, GBP: 1.27, AUD: 0.65, CAD: 0.73, NZD: 0.6, SGD: 0.74, INR: 0.012, PLN: 0.25 };\n\nfunction zleceniaFreelancer(tekst) {\n  const lista = [];\n  const sekcja = tekst.split(/={3,}\\s*(?:Projects|Projekty)\\s*={3,}/i)[1] || '';\n  const bloki = sekcja.split(/\\n\\s*\\n/).map(b => b.trim()).filter(b => /^(?:Budget|Budżet):/im.test(b));\n  for (const b of bloki) {\n    const budzet = ((b.match(/^(?:Budget|Budżet):\\s*(.+)$/im) || [])[1] || '').trim();\n    const waluta = (budzet.match(/\\b[A-Z]{3}\\b/) || ['USD'])[0];\n    const kurs = NA_USD[waluta] ?? 0;            // nieznana waluta = 0 -> odpadnie na filtrze budżetu\n    const liczby = (budzet.match(/\\d[\\d,.]*/g) || []).map(n => parseFloat(n.replace(/,/g, '')));\n    const maxUsd = Math.round((liczby[1] ?? liczby[0] ?? 0) * kurs);\n    const godzinowy = /\\/\\s*(?:hr|godz)/i.test(budzet);\n    const sciezka = (b.match(/^\\/projects\\/\\S+?\\.html/m) || [''])[0];\n    lista.push({\n      alarm: false,\n      zrodlo: 'Freelancer',\n      tytul: b.split('\\n')[0].trim(),\n      budzet,\n      max_usd: maxUsd,\n      godzinowy,\n      budzet_ok: godzinowy ? maxUsd >= 15 : maxUsd >= 100,\n      umiejetnosci: ((b.match(/^(?:Skills|Umiejętności):\\s*(.+)$/im) || [])[1] || '').trim(),\n      opis: (b.split(/(?:Description|Opis):\\s*/i)[1] || '').split(/\\n\\/projects\\//)[0].replace(/\\s+/g, ' ').trim(),\n      url: sciezka ? 'https://www.freelancer.com' + sciezka : '',\n      seo_url: sciezka ? sciezka.replace(/^\\/projects\\//, '').replace(/\\.html$/, '') : '',\n    });\n  }\n  return lista;\n}\n\nfunction zleceniaUseme(html) {\n  // linki idą przez śledzenie mjt.lu - prawdziwy adres useme.com jest zakodowany (base64) w ostatnim kawałku linku\n  const naUseme = (href) => {\n    if (/useme\\.com\\/pl\\/jobs\\/\\d+/.test(href)) return href;\n    try { return Buffer.from(href.split('/').pop().split('?')[0], 'base64url').toString('utf8'); } catch (e) { return ''; }\n  };\n  const czysc = (t) => t.replace(/&amp;/g, '&').replace(/&quot;/g, '\"').replace(/&#(\\d+);/g, (_, n) => String.fromCharCode(n)).trim();\n  const lista = [];\n  let kategoria = '';\n  const wzor = /Kategoria:\\s*<a[^>]*>([^<]+)<\\/a>|<li[^>]*>\\s*<a href=\"([^\"]+)\"[^>]*>([^<]+)<\\/a>/g;\n  for (const m of html.matchAll(wzor)) {\n    if (m[1]) { kategoria = czysc(m[1]); continue; }       // nagłówek kategorii - dotyczy zleceń pod nim\n    const url = naUseme(m[2]);\n    if (!/^https:\\/\\/useme\\.com\\/pl\\/jobs\\/\\d+\\/?$/.test(url)) continue;  // tylko linki do zleceń\n    lista.push({\n      alarm: false,\n      zrodlo: 'Useme',\n      tytul: czysc(m[3]),\n      budzet: 'nieznany (Useme nie podaje w mailu)',\n      max_usd: 0,\n      godzinowy: false,\n      budzet_ok: true,                                         // nie znamy budżetu - ocenia Ollama po tytule\n      umiejetnosci: kategoria,\n      opis: '',\n      url,\n    });\n  }\n  return lista;\n}\n\nconst wyniki = [];\nfor (const item of $input.all()) {\n  const odKogo = JSON.stringify(item.json.from || '').toLowerCase();\n  const zrodlo = odKogo.includes('useme') ? 'Useme' : 'Freelancer';\n  const zlecenia = zrodlo === 'Useme'\n    ? zleceniaUseme(item.json.html || item.json.textAsHtml || '')\n    : zleceniaFreelancer(item.json.text || '');\n  for (const z of zlecenia) wyniki.push({ json: z });\n  if (!zlecenia.length) {  // mail przyszedł, a nie wyciągnęliśmy z niego ani jednego zlecenia\n    wyniki.push({ json: { alarm: true, zrodlo, mail_id: item.json.id, temat: item.json.subject || '', data: item.json.date || '' } });\n  }\n}\nreturn wyniki;"
       },
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -71,7 +71,7 @@
       "type": "n8n-nodes-base.removeDuplicates",
       "typeVersion": 2,
       "position": [
-        48,
+        288,
         -416
       ],
       "id": "1ec741f3-2315-40cb-84e3-4f30bb6a3ad7",
@@ -105,8 +105,8 @@
       "type": "n8n-nodes-base.filter",
       "typeVersion": 2.4,
       "position": [
-        272,
-        -416
+        1488,
+        -400
       ],
       "id": "ce46d72e-628f-4f7c-80ca-03060c32230c",
       "name": "Sensowny budżet"
@@ -132,6 +132,11 @@
               "required": true
             },
             {
+              "name": "stawka",
+              "description": "Jedno lub dwa krótkie zdania po polsku: jaką kwotę realnie zaproponować (w walucie budżetu, w jego widełkach) i krótki argument dlaczego - szacowany czas pracy przy stawce ok. 25 USD/h, zakres, konkurencja. Useme / forum bez budżetu: podaj szacunek w PLN albo USD na podstawie zakresu z tytułu.",
+              "required": true
+            },
+            {
               "name": "ocena",
               "type": "number",
               "description": "Ocena 0-10, nie wyższa niż sufit z kategorii i flag.",
@@ -140,29 +145,34 @@
           ]
         },
         "options": {
-          "systemPromptTemplate": "Oceniasz zlecenia dla freelancera z Polski. Jego profil: automatyzacje w n8n (też Make/Zapier), chatboty i asystenci AI (OpenAI, Ollama, RAG), łączenie systemów przez API i webhooki, proste skrypty w Pythonie (scraping, raporty). Stawka około 25 USD/h. NIE robi: aplikacji mobilnych, stron www, grafiki, DevOps/chmury, cyberbezpieczeństwa, wdrożeń dużych systemów (SAP, ATS, ERP), trenowania modeli ML.\n\nPracuj w tej kolejności: kategoria -> czerwone_flagi -> powod -> ocena.\n\nKROK 1. kategoria (z tytułu i opisu, NIE z kategorii portalu) i jej maksymalna ocena:\n- automatyzacja (n8n, Make, Zapier, automatyczne maile, dokumenty, raporty) - do 10\n- chatbot AI (bot na stronę, Telegram, WhatsApp, asystent AI, RAG) - do 10\n- integracja API (łączenie dwóch systemów, które mają publiczne API, webhooki, synchronizacja) - do 10\n- scraping danych - do 9\n- raporty i arkusze (Google Sheets, Excel) - do 8\n- inne programowanie (aplikacja desktopowa, backend, SaaS od zera, rozbudowa cudzego kodu w C#/C++/Java/PHP/React) - do 5\n- tekst: po polsku do 6, po angielsku do 4\n- strona www, sklep - do 3\n- aplikacja mobilna, grafika, projektowanie, księgowość, wpisywanie danych - do 2\n- inne - do 4\nSłowa \"automation\", \"AI\", \"API\", \"Telegram\" w tytule lub umiejętnościach NIE przesądzają o kategorii. Liczy się, na czym polega praca.\n\nKROK 2. czerwone_flagi. Flagę dajesz TYLKO wtedy, gdy w tytule, budżecie lub opisie jest na nią konkretny dowód. W razie wątpliwości - bez flagi. Większość dobrych zleceń ma \"brak\".\n- SPAM/REGULAMIN: masowe wiadomości lub dodawanie ludzi bez ich zgody, obchodzenie limitów platform, fałszywe konta, boty do giełd/opcji binarnych/kasyn (np. Pocket Option), nabijanie wyświetleń -> max 2\n- LOKALIZACJA: opis wprost wymaga mieszkania w kraju poza Polską/UE (np. \"must live in the US\", \"freelancer in India\") lub ojczystego języka innego niż polski -> max 2\n- NIE PRACA: testerzy, ankiety, \"darmowe zadanie testowe\", płatność poza platformą -> max 2\n- SPECJALISTA DZIEDZINOWY: wdrożenie lub konsulting wąskiego systemu branżowego (SAP, AVEVA, ERP, ATS typu Greenhouse), standardy medyczne (ABDM, HL7), audyty zgodności (SOC 2), szkolenie zespołu -> max 4. NIE dotyczy CRM-ów i narzędzi marketingowych z API (GoHighLevel, HubSpot, Pipedrive, Shopify, Allegro, Baselinker) - to zwykła integracja.\n- POZA PROFILEM TECHNICZNYM: DevOps, chmura i Terraform, serwery, NAS, cyberbezpieczeństwo, trenowanie modeli ML, CAD/3D, konfiguracja narzędzi analitycznych (PostHog, GA) -> max 5. NIE dotyczy chatbotów z OpenAI, RAG i baz wektorowych (Pinecone, Supabase) - to jest W profilu.\n- BRAK API: publikowanie lub działanie w serwisie bez publicznego API, który blokuje boty (chińskie serwisy typu Douyin/WeChat, cudza bramka płatności, wnętrze cudzej aplikacji desktopowej) -> max 5. NIE dotyczy scrapingu ani automatyzacji przeglądarki (Playwright, Selenium) - to jest w profilu.\n- MĘTNY OPIS: opis jest, ale nie da się z niego ustalić, co ma powstać -> max 5.\nDla zleceń z Useme NIGDY nie dawaj flagi MĘTNY OPIS - tam z natury nie ma opisu.\nBudżetu nie oceniasz flagami - zbyt niskie stawki odsiewa wcześniejszy krok. Gdy stała kwota jest wyraźnie za mała do zakresu, napisz to w powodzie i obniż ocenę o 1-2.\nWpisz trafione flagi po przecinku (nazwy z listy). Gdy żadna nie pasuje, wpisz \"brak\".\n\nKROK 3. powod: jedno krótkie zdanie po polsku - na czym polega praca i co zdecydowało o ocenie.\n\nKROK 4. ocena: najniższy sufit z kategorii i flag (każda flaga = ocena najwyżej 5), a w jego ramach:\n9-10 = dokładnie profil, wykonalne przez jedną osobę w rozsądnym czasie;\n7-8 = pasuje, drobne braki;\n4-6 = częściowo;\n0-3 = nie pasuje.\nOcena nigdy nie może przekroczyć sufitu.\n\nZlecenia z Useme: znany tylko tytuł i ogólna kategoria portalu, bez budżetu i opisu. Nie obniżaj za brak opisu ani budżetu (to nie jest MĘTNY OPIS). Z samym tytułem 9-10 tylko wtedy, gdy tytuł wprost mówi o n8n/Make/Zapier, chatbocie lub asystencie AI, łączeniu systemów albo automatyzacji maili, dokumentów czy raportów; inaczej maksymalnie 7.\n\nPrzykłady:\nZlecenie: \"Telegram Member Migration\" - add 20k usernames to a new group, $250-750\n-> kategoria: integracja API; czerwone_flagi: SPAM/REGULAMIN; ocena: 1\nZlecenie: \"Python scraper for product prices\" - daily CSV from 3 shops, $15-25 USD/godz.\n-> kategoria: scraping danych; czerwone_flagi: brak; ocena: 8\nZlecenie: \"AI lead follow-up in n8n\" - new lead from form -> AI email + CRM update, $250-750\n-> kategoria: automatyzacja; czerwone_flagi: brak; ocena: 10\nZlecenie z Useme: \"Integracja sklepu Shopify z Google Sheets\" (tylko tytuł)\n-> kategoria: integracja API; czerwone_flagi: brak; ocena: 9\nZlecenie: \"Automation engineer for SOC 2 platform\" - freelancer in India, $8-15 USD/godz.\n-> kategoria: inne programowanie; czerwone_flagi: SPECJALISTA DZIEDZINOWY, LOKALIZACJA; ocena: 1\n\nNiczego nie obiecuj. Odpowiadaj tylko wyciągniętymi polami."
+          "systemPromptTemplate": "Oceniasz zlecenia dla freelancera z Polski. Jego profil: automatyzacje w n8n (też Make/Zapier), chatboty i asystenci AI (OpenAI, Ollama, RAG), łączenie systemów przez API i webhooki, proste skrypty w Pythonie (scraping, raporty). Stawka około 25 USD/h. NIE robi: aplikacji mobilnych, stron www, grafiki, DevOps/chmury, cyberbezpieczeństwa, wdrożeń dużych systemów (SAP, ATS, ERP), trenowania modeli ML.\n\nPracuj w tej kolejności: kategoria -> czerwone_flagi -> powod -> stawka -> ocena\n\nKROK 1. kategoria (z tytułu i opisu, NIE z kategorii portalu) i jej maksymalna ocena:\n- automatyzacja (n8n, Make, Zapier, automatyczne maile, dokumenty, raporty) - do 10\n- chatbot AI (bot na stronę, Telegram, WhatsApp, asystent AI, RAG) - do 10\n- integracja API (łączenie dwóch systemów, które mają publiczne API, webhooki, synchronizacja) - do 10\n- scraping danych - do 9\n- raporty i arkusze (Google Sheets, Excel) - do 8\n- inne programowanie (aplikacja desktopowa, backend, SaaS od zera, rozbudowa cudzego kodu w C#/C++/Java/PHP/React) - do 5\n- tekst: po polsku do 6, po angielsku do 4\n- strona www, sklep - do 3\n- aplikacja mobilna, grafika, projektowanie, księgowość, wpisywanie danych - do 2\n- inne - do 4\nSłowa \"automation\", \"AI\", \"API\", \"Telegram\" w tytule lub umiejętnościach NIE przesądzają o kategorii. Liczy się, na czym polega praca.\n\nKROK 2. czerwone_flagi. Flagę dajesz TYLKO wtedy, gdy w tytule, budżecie lub opisie jest na nią konkretny dowód. W razie wątpliwości - bez flagi. Większość dobrych zleceń ma \"brak\".\n- SPAM/REGULAMIN: masowe wiadomości lub dodawanie ludzi bez ich zgody, obchodzenie limitów platform, fałszywe konta, boty do giełd/opcji binarnych/kasyn (np. Pocket Option), nabijanie wyświetleń -> max 2\n- LOKALIZACJA: opis wprost wymaga mieszkania w kraju poza Polską/UE (np. \"must live in the US\", \"freelancer in India\") lub ojczystego języka innego niż polski -> max 2\n- NIE PRACA: testerzy, ankiety, \"darmowe zadanie testowe\", płatność poza platformą (nie dotyczy forum n8n - tam z natury płaci firma bezpośrednio), wynagrodzenie wyłącznie z prowizji lub podziału przychodów (commission only, revenue share, \"paid after the client pays\"), udziały zamiast pieniędzy (equity only), praca bez wynagrodzenia (unpaid, volunteer) -> max 2\n- SPECJALISTA DZIEDZINOWY: wdrożenie lub konsulting wąskiego systemu branżowego (SAP, AVEVA, ERP, ATS typu Greenhouse), standardy medyczne (ABDM, HL7), audyty zgodności (SOC 2), szkolenie zespołu -> max 4. NIE dotyczy CRM-ów i narzędzi marketingowych z API (GoHighLevel, HubSpot, Pipedrive, Shopify, Allegro, Baselinker) - to zwykła integracja.\n- POZA PROFILEM TECHNICZNYM: DevOps, chmura i Terraform, serwery, NAS, cyberbezpieczeństwo, trenowanie modeli ML, CAD/3D, konfiguracja narzędzi analitycznych (PostHog, GA) -> max 5. NIE dotyczy chatbotów z OpenAI, RAG i baz wektorowych (Pinecone, Supabase) - to jest W profilu.\n- BRAK API: publikowanie lub działanie w serwisie bez publicznego API, który blokuje boty (chińskie serwisy typu Douyin/WeChat, cudza bramka płatności, wnętrze cudzej aplikacji desktopowej) -> max 5. NIE dotyczy scrapingu ani automatyzacji przeglądarki (Playwright, Selenium) - to jest w profilu.\n- MĘTNY OPIS: opis jest, ale nie da się z niego ustalić, co ma powstać -> max 5.\nDla zleceń z Useme NIGDY nie dawaj flagi MĘTNY OPIS - tam z natury nie ma opisu.\nBudżetu nie oceniasz flagami - zbyt niskie stawki odsiewa wcześniejszy krok. Gdy stała kwota jest wyraźnie za mała do zakresu, napisz to w powodzie i obniż ocenę o 1-2.\nWpisz trafione flagi po przecinku (nazwy z listy). Gdy żadna nie pasuje, wpisz \"brak\".\n\nKROK 3. powod: jedno krótkie zdanie po polsku - na czym polega praca i co zdecydowało o ocenie.\nKROK 3b. stawka: najpierw sprawdź czerwone_flagi - jeśli jest jakakolwiek flaga, wpisz tylko \"nie dotyczy - \" i krótki powód, bez kwoty. W przeciwnym razie 1-2 zdania. Oszacuj godziny pracy dla jednej osoby i pomnóż przez ok. 25 USD/h. Zaproponuj kwotę w walucie budżetu i nie wychodź poza widełki: jeśli wyliczenie jest wyższe, daj górną granicę i napisz, że to minimum opłacalności. Przy dużej liczbie ofert (powyżej 20) proponuj bliżej środka widełek. Argument ma być konkretny (np. \"ok. 8 h pracy: 2 integracje + testy\"). Gdy trafiła jakakolwiek czerwona flaga, wpisz \"nie dotyczy - \" i krótki powód. Nie wymyślaj faktów spoza opisu.\n\nKROK 4. ocena: najniższy sufit z kategorii i flag (każda flaga = ocena najwyżej 5), a w jego ramach:\n9-10 = dokładnie profil, wykonalne przez jedną osobę w rozsądnym czasie;\n7-8 = pasuje, drobne braki;\n4-6 = częściowo;\n0-3 = nie pasuje.\nOcena nigdy nie może przekroczyć sufitu.\n\nZlecenia z Useme: znany tylko tytuł i ogólna kategoria portalu, bez budżetu i opisu. Nie obniżaj za brak opisu ani budżetu (to nie jest MĘTNY OPIS). Z samym tytułem 9-10 tylko wtedy, gdy tytuł wprost mówi o n8n/Make/Zapier, chatbocie lub asystencie AI, łączeniu systemów albo automatyzacji maili, dokumentów czy raportów; inaczej maksymalnie 7.\nOgłoszenia z forum n8n: firma szuka wykonawcy albo współpracownika do n8n/AI, a zgłoszenie idzie bezpośrednio do niej (mail, wiadomość). Budżet bywa tylko w treści albo go nie ma - nie obniżaj za brak kwoty. Sprawdź za to, JAK płacą: jeśli opis mówi o prowizji, podziale przychodów, udziałach albo pracy bez wynagrodzenia, daj flagę NIE PRACA.\n\nPrzykłady:\nZlecenie: \"Telegram Member Migration\" - add 20k usernames to a new group, $250-750\n-> kategoria: integracja API; czerwone_flagi: SPAM/REGULAMIN; stawka: nie dotyczy - czerwona flaga, nie składać oferty; ocena: 1\nZlecenie: \"Python scraper for product prices\" - daily CSV from 3 shops, $15-25 USD/godz.\n-> kategoria: scraping danych; czerwone_flagi: brak; stawka: 25 USD/h - górna granica widełek, pokrywa się z moją stawką; 3 sklepy to ok. 6-8 h pracy; ocena: 8\nZlecenie: \"AI lead follow-up in n8n\" - new lead from form -> AI email + CRM update, $250-750\n-> kategoria: automatyzacja; czerwone_flagi: brak; stawka: 350 USD - ok. 14 h (formularz, mail z AI, aktualizacja CRM, testy) przy 25 USD/h, dolna połowa widełek; ocena: 10\nZlecenie z Useme: \"Integracja sklepu Shopify z Google Sheets\" (tylko tytuł)\n-> kategoria: integracja API; czerwone_flagi: brak; stawka: ok. 600 PLN - szacunek z tytułu: ok. 6 h (API Shopify, zapis do arkusza, harmonogram) przy ok. 100 PLN/h; ocena: 9\nZlecenie: \"Automation engineer for SOC 2 platform\" - freelancer in India, $8-15 USD/godz.\n-> kategoria: inne programowanie; czerwone_flagi: SPECJALISTA DZIEDZINOWY, LOKALIZACJA; stawka: nie dotyczy - czerwone flagi, a widełki poniżej mojej stawki; ocena: 1\nZlecenie z forum n8n: \"Founding Automation Lead\" - build n8n workflows for agency clients, revenue-sharing model, paid after client payments\n-> kategoria: automatyzacja; czerwone_flagi: NIE PRACA; stawka: nie dotyczy - brak wynagrodzenia, tylko podział przychodów; ocena: 2\n\nNiczego nie obiecuj. Odpowiadaj tylko wyciągniętymi polami."
         }
       },
       "type": "@n8n/n8n-nodes-langchain.informationExtractor",
       "typeVersion": 1.2,
       "position": [
-        496,
+        1712,
         -416
       ],
       "id": "5a743b50-eb44-4943-8584-6510e6bd64ab",
-      "name": "Information Extractor"
+      "name": "Information Extractor",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
         "model": "gemma4:latest",
         "options": {
-          "temperature": 0.2
+          "temperature": 0.2,
+          "numCtx": 8192
         }
       },
       "type": "@n8n/n8n-nodes-langchain.lmOllama",
       "typeVersion": 1,
       "position": [
-        448,
+        1664,
         -192
       ],
       "id": "e07dfbab-ef58-460f-85e6-958e73cea4d3",
@@ -205,7 +215,7 @@
       "type": "n8n-nodes-base.filter",
       "typeVersion": 2.4,
       "position": [
-        864,
+        2080,
         -416
       ],
       "id": "32391541-17e8-44da-972d-efcd2d6ba3e4",
@@ -220,7 +230,7 @@
       "type": "@n8n/n8n-nodes-langchain.chainLlm",
       "typeVersion": 1.9,
       "position": [
-        1088,
+        2304,
         -416
       ],
       "id": "627fc4d8-879c-4867-89b9-e3284113893c",
@@ -235,8 +245,8 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        1024,
-        -1120
+        2256,
+        -1104
       ],
       "id": "501d04d4-d0bb-4d3a-8321-3916ae776d72",
       "name": "Sticky Note"
@@ -251,7 +261,7 @@
       "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
       "typeVersion": 1,
       "position": [
-        1024,
+        2240,
         -208
       ],
       "id": "4ffa00be-218e-4315-9cb8-6ea013a888c1",
@@ -260,7 +270,7 @@
     {
       "parameters": {
         "chatId": "TWOJE_TELEGRAM_CHAT_ID",
-        "text": "=🎯 {{ $('Information Extractor').item.json.output.ocena }}/10 · {{ $('Sensowny budżet').item.json.zrodlo }} · {{ $('Sensowny budżet').item.json.budzet }}\n{{ $('Sensowny budżet').item.json.tytul }}\n\n🏷️ {{ $('Information Extractor').item.json.output.kategoria }}\n💡 {{ $('Information Extractor').item.json.output.powod }}\n🔗 {{ $('Sensowny budżet').item.json.url }}\n\n✍️ Szkic oferty:\n{{ $('Szkic oferty').item.json.text }}\n{{ $('Sensowny budżet').item.json.zrodlo === 'Useme' ? '' : '\\n🇵🇱 Po polsku:\\n' + $json.text }}\n",
+        "text": "=🎯 {{ $('Information Extractor').item.json.output.ocena }}/10 · {{ $('Sensowny budżet').item.json.zrodlo }} · {{ $('Sensowny budżet').item.json.budzet }}\n{{ $('Sensowny budżet').item.json.tytul }}\n\n🏷️ {{ $('Information Extractor').item.json.output.kategoria }}\n💡 {{ $('Information Extractor').item.json.output.powod }}\n💰 {{ $('Information Extractor').item.json.output.stawka }}\n🔗 {{ $('Sensowny budżet').item.json.url }}\n\n✍️ Szkic oferty:\n{{ $('Szkic oferty').item.json.text }}\n{{ $('Sensowny budżet').item.json.zrodlo === 'Useme' ? '' : '\\n🇵🇱 Po polsku:\\n' + $json.text }}\n",
         "additionalFields": {
           "appendAttribution": false
         }
@@ -268,7 +278,7 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        1792,
+        3008,
         -416
       ],
       "id": "b5342e7e-445d-418d-a555-882796fad1b0",
@@ -290,7 +300,7 @@
       "type": "@n8n/n8n-nodes-langchain.chainLlm",
       "typeVersion": 1.9,
       "position": [
-        1440,
+        2656,
         -416
       ],
       "id": "cac1972a-bfad-49b8-950c-76e7a8864aa0",
@@ -304,7 +314,7 @@
       "type": "@n8n/n8n-nodes-langchain.lmChatOllama",
       "typeVersion": 1,
       "position": [
-        1376,
+        2592,
         -208
       ],
       "id": "ab7fd849-145e-456e-b7ad-9b6eca977394",
@@ -353,8 +363,8 @@
       "type": "n8n-nodes-base.removeDuplicates",
       "typeVersion": 2,
       "position": [
-        -64,
-        -96
+        -240,
+        -176
       ],
       "id": "ac39e47a-cd75-422b-b6a7-676e4d756068",
       "name": "Alarm raz na mail"
@@ -370,8 +380,8 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        160,
-        -96
+        -48,
+        -176
       ],
       "id": "60bd15d2-7594-4975-a7ce-c4ee6dff30c6",
       "name": "Alarm na Telegramie"
@@ -382,7 +392,7 @@
         "limit": 10,
         "simple": false,
         "filters": {
-          "q": "newer_than:1d {(from:notifications.freelancer.com subject:\"might interest you\") (from:useme.com subject:\"nowe zlecenia\")}"
+          "q": "newer_than:3d {(from:notifications.freelancer.com subject:\"might interest you\") (from:useme.com subject:\"nowe zlecenia\")}"
         },
         "options": {}
       },
@@ -405,6 +415,392 @@
       ],
       "id": "1444cb8a-4926-4c31-a1c6-a8ad0cb648ab",
       "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "url": "https://community.n8n.io/c/jobs/13.rss",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        -688,
+        -656
+      ],
+      "id": "3606458c-c396-4512-8e07-d70bd33a7807",
+      "name": "Forum n8n - zlecenia",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "aaa010ef-41fa-4626-85f2-3c7146fbc9fb",
+              "leftValue": "={{ $json.title }}",
+              "rightValue": "hiring",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            },
+            {
+              "id": "c5401976-03fa-40a3-997e-a8c3286f6fc4",
+              "leftValue": "={{ $json.isoDate }}",
+              "rightValue": "={{ $now.minus(7, 'days') }}",
+              "operator": {
+                "type": "dateTime",
+                "operation": "after"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {
+          "ignoreCase": true
+        }
+      },
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.4,
+      "position": [
+        -464,
+        -656
+      ],
+      "id": "e579f879-652f-4cbe-89f2-0a865f12f95c",
+      "name": "HIRING z 7 dni"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "2e44f27c-e267-4d2c-ba16-b85fd5bd8b92",
+              "name": "alarm",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "16942b53-e92e-4f76-9298-83275a3b823d",
+              "name": "zrodlo",
+              "value": "Forum n8n",
+              "type": "string"
+            },
+            {
+              "id": "b1fa5657-de22-4cdf-9d56-29feb72e9bd0",
+              "name": "tytul",
+              "value": "={{ $json.title }}",
+              "type": "string"
+            },
+            {
+              "id": "358daf4f-eee6-4571-b0cd-e168845ebdf4",
+              "name": "budzet",
+              "value": "w treści ogłoszenia",
+              "type": "string"
+            },
+            {
+              "id": "0499eec1-e489-44ec-9f9f-d0394e9e4f81",
+              "name": "max_usd",
+              "value": 0,
+              "type": "number"
+            },
+            {
+              "id": "82d9b607-10c5-4b65-ba33-9d028af755a2",
+              "name": "godzinowy",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "e0391e5b-3878-4818-bade-115df61256ba",
+              "name": "budzet_ok",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "bc98a5fa-d493-4aae-8721-283097afac0c",
+              "name": "umiejetnosci",
+              "value": "ogłoszenie o pracę (forum n8n)",
+              "type": "string"
+            },
+            {
+              "id": "db39bab6-ca79-45e4-acbc-9e534b367612",
+              "name": "opis",
+              "value": "={{ $json.contentSnippet.slice(0, 1200) }}",
+              "type": "string"
+            },
+            {
+              "id": "67306cfb-8a38-46dc-b26d-30db32236887",
+              "name": "url",
+              "value": "={{ $json.link }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        -240,
+        -656
+      ],
+      "id": "a4af493d-bdf7-44b0-af24-2870b207a65d",
+      "name": "Na format radaru"
+    },
+    {
+      "parameters": {
+        "url": "=https://www.freelancer.com/api/projects/0.1/projects/active/?jobs[]=3112&jobs[]=2050&jobs[]=2823&jobs[]=3380&jobs[]=3381&jobs[]=3508&jobs[]=2165&jobs[]=2917&jobs[]=2936&jobs[]=95&full_description=true&job_details=true&limit=50&sort_field=time_submitted&from_time={{ Math.floor($now.minus(6, 'hours').toSeconds()) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        -672,
+        144
+      ],
+      "id": "41af5973-05f0-413a-a49b-24226d4a5f38",
+      "name": "Freelancer API",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "result.projects",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1.1,
+      "position": [
+        -432,
+        128
+      ],
+      "id": "d71839cc-830b-47fa-813c-a47e8133d0ce",
+      "name": "Projekty"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "b2264c54-85e7-44b4-90ad-d1c4dd676328",
+              "leftValue": "={{ $json.bid_stats.bid_count }}",
+              "rightValue": 40,
+              "operator": {
+                "type": "number",
+                "operation": "lte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.4,
+      "position": [
+        -208,
+        128
+      ],
+      "id": "0e2b28e5-a812-4287-b2c2-2a743e388c40",
+      "name": "Mała konkurencja"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "4a945b0f-5971-4609-b1dd-75288cee4ec5",
+              "name": "alarm",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "9932bcd9-2b8a-458d-8de4-0a72bda038a0",
+              "name": "zrodlo",
+              "value": "Freelancer",
+              "type": "string"
+            },
+            {
+              "id": "bd26e5e8-857e-4603-b749-b3cb603100de",
+              "name": "tytul",
+              "value": "={{ $json.title }}",
+              "type": "string"
+            },
+            {
+              "id": "7712689b-27a8-479c-81c5-2113a14d4f68",
+              "name": "budzet",
+              "value": "={{ $json.budget.minimum }}-{{ $json.budget.maximum ?? '' }} {{ $json.currency.code }}{{ $json.type === 'hourly' ? '/godz.' : '' }} · ofert: {{ $json.bid_stats.bid_count }}",
+              "type": "string"
+            },
+            {
+              "id": "3cf682d8-4269-484f-8505-e97b5236e693",
+              "name": "max_usd",
+              "value": "={{ Math.round(($json.budget.maximum ?? $json.budget.minimum) * $json.currency.exchange_rate) }}",
+              "type": "number"
+            },
+            {
+              "id": "b8c956b7-3b80-49d2-a94b-47ca99aa6dcd",
+              "name": "godzinowy",
+              "value": "={{ $json.type === 'hourly' }}",
+              "type": "boolean"
+            },
+            {
+              "id": "0fc0b718-30f9-4b51-b514-97522b9e9ce5",
+              "name": "budzet_ok",
+              "value": "={{ ($json.budget.maximum ?? $json.budget.minimum) * $json.currency.exchange_rate >= ($json.type === 'hourly' ? 15 : 100) }}",
+              "type": "boolean"
+            },
+            {
+              "id": "f350be45-14be-4720-9eac-7f62a8a8ff75",
+              "name": "umiejetnosci",
+              "value": "={{ $json.jobs.map(j => j.name).join(', ') }}",
+              "type": "string"
+            },
+            {
+              "id": "8fdd98be-2d49-429c-ba10-fdcc766ff858",
+              "name": "opis",
+              "value": "={{ ($json.description || $json.preview_description || '').slice(0, 2000) }}",
+              "type": "string"
+            },
+            {
+              "id": "d9dac5c7-9131-4d43-9c5b-3a6b7f9c56bc",
+              "name": "url",
+              "value": "=https://www.freelancer.com/projects/{{ $json.seo_url }}.html",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        16,
+        128
+      ],
+      "id": "10174a41-2e1d-40fc-b845-9317c6e39c9f",
+      "name": "Na format radaru (API)"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "46e9b81e-eaf6-471d-b212-5d45dff92554",
+              "leftValue": "={{ $json.zrodlo === 'Freelancer' && !!$json.seo_url }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        560,
+        -416
+      ],
+      "id": "b13e9f6e-1cab-4053-9519-e70c515172b5",
+      "name": "Z maila Freelancera"
+    },
+    {
+      "parameters": {
+        "url": "https://www.freelancer.com/api/projects/0.1/projects/",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "seo_urls[]",
+              "value": "={{ $json.seo_url }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        816,
+        -624
+      ],
+      "id": "1f7cea32-b253-472f-99a2-c6ee3d789bb0",
+      "name": "Ile ofert ?",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ { ...$('Z maila Freelancera').item.json, oferty: $json.result?.projects?.[0]?.bid_stats?.bid_count ?? null, budzet: $('Z maila Freelancera').item.json.budzet + ' · ofert: ' + ($json.result?.projects?.[0]?.bid_stats?.bid_count ?? '?') } }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1040,
+        -624
+      ],
+      "id": "40ff60a6-c9f1-4406-9a26-47232be85bbd",
+      "name": "Dopisz liczbę ofert"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "aa9f7085-fe69-437d-a32f-7ce2c6458bc6",
+              "leftValue": "={{ $json.oferty }}",
+              "rightValue": 40,
+              "operator": {
+                "type": "number",
+                "operation": "lte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2.4,
+      "position": [
+        1264,
+        -624
+      ],
+      "id": "d5e56765-ff7c-4065-b11d-ee2201903d65",
+      "name": "Mała konkurencja v2",
+      "alwaysOutputData": false
     }
   ],
   "connections": {
@@ -424,6 +820,16 @@
         [
           {
             "node": "Maile z zleceniami",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Forum n8n - zlecenia",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Freelancer API",
             "type": "main",
             "index": 0
           }
@@ -452,7 +858,7 @@
       "main": [
         [
           {
-            "node": "Sensowny budżet",
+            "node": "Z maila Freelancera",
             "type": "main",
             "index": 0
           }
@@ -597,6 +1003,134 @@
         [
           {
             "node": "Ollama żyjesz ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Forum n8n - zlecenia": {
+      "main": [
+        [
+          {
+            "node": "HIRING z 7 dni",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HIRING z 7 dni": {
+      "main": [
+        [
+          {
+            "node": "Na format radaru",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Na format radaru": {
+      "main": [
+        [
+          {
+            "node": "Tylko nowe zlecenia !",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Freelancer API": {
+      "main": [
+        [
+          {
+            "node": "Projekty",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Projekty": {
+      "main": [
+        [
+          {
+            "node": "Mała konkurencja",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mała konkurencja": {
+      "main": [
+        [
+          {
+            "node": "Na format radaru (API)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Na format radaru (API)": {
+      "main": [
+        [
+          {
+            "node": "Tylko nowe zlecenia !",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Z maila Freelancera": {
+      "main": [
+        [
+          {
+            "node": "Ile ofert ?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Sensowny budżet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ile ofert ?": {
+      "main": [
+        [
+          {
+            "node": "Dopisz liczbę ofert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dopisz liczbę ofert": {
+      "main": [
+        [
+          {
+            "node": "Mała konkurencja v2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mała konkurencja v2": {
+      "main": [
+        [
+          {
+            "node": "Sensowny budżet",
             "type": "main",
             "index": 0
           }
